@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DBMS Fundamentals Visualizer — Three‑Schema Architecture</title>
+  <style>
+    /*
+     * -----------------------------
+     * CSS Variables and Base Styling
+     * -----------------------------
+     */
+    :root{
+      /* Color palette definitions for dark theme */
+      --bg:#0f1724; /* Main background color (dark blue/slate) */
+      --card:#0b1220; /* Slightly darker card background */
+      --glass: rgba(255,255,255,0.04); /* Light transparency for glass effect */
+      /* Accent color using a horizontal gradient */
+      --accent: linear-gradient(90deg,#7C3AED,#06B6D4);
+      --muted: #9aa6b2; /* Muted text color for secondary information */
+      --glass-2: rgba(255,255,255,0.03);
+      --glass-3: rgba(255,255,255,0.02);
+      --radius:16px; /* Global border radius */
+      --gap:18px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    *{box-sizing:border-box} /* Ensure padding and borders don't increase element size */
+    /* Radial gradients provide a subtle, immersive background glow effect */
+    html,body{height:100%;margin:0;background:radial-gradient(1200px 500px at 10% 10%, rgba(99,102,241,0.08), transparent), radial-gradient(900px 400px at 90% 80%, rgba(6,182,212,0.04), transparent), var(--bg); color:#e6eef6}
+
+    .app{max-width:1100px;margin:36px auto;padding:28px;}
+    header{display:flex;align-items:center;gap:18px;margin-bottom:18px}
+    .logo{width:56px;height:56px;background:var(--accent);display:grid;place-items:center;border-radius:12px;box-shadow:0 6px 30px rgba(7,10,17,0.6)}
+    .logo svg{filter:drop-shadow(0 6px 20px rgba(0,0,0,0.6))}
+    h1{font-size:20px;margin:0}
+    p.lead{margin:0;color:var(--muted);font-size:13px}
+
+    /* Main grid layout for the visualizer and the sidebar */
+    main.grid{display:grid;grid-template-columns:1fr 420px;gap:20px}
+
+    /*
+     * -----------------------------
+     * Visualizer (Canvas and Controls)
+     * -----------------------------
+     */
+    .viz{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);padding:20px;border-radius:var(--radius);box-shadow:0 8px 40px rgba(2,6,23,0.6)}
+    .controls{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+    .btn{background:var(--glass);border:1px solid rgba(255,255,255,0.03);padding:8px 12px;border-radius:10px;color:var(--muted);cursor:pointer;font-size:13px; transition: background-color 0.2s}
+    /* Active button uses the accent gradient and white text with a slight glow */
+    .btn.active{background:var(--accent);color:white;background-clip:text;color:transparent;filter:brightness(1.05)}
+    .small{font-size:12px;padding:6px 8px}
+
+    /* The main container for the layered schemas */
+    .canvas{height:560px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.02));padding:18px;position:relative;overflow:hidden;border:1px solid var(--glass-2)}
+
+    /*
+     * -----------------------------
+     * Schema Layers (External, Conceptual, Internal)
+     * -----------------------------
+     */
+    .layer{position:absolute;height:150px;border-radius:12px;padding:18px;display:flex;align-items:center;gap:18px;box-shadow:0 10px 30px rgba(2,6,23,0.5);transition:all 600ms cubic-bezier(.2,.9,.3,1);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,0.03); cursor: pointer;}
+    .layer:hover { background: rgba(255,255,255,0.08); } /* Subtle hover feedback */
+    .layer .meta{min-width:220px}
+    .layer h3{margin:0;font-size:16px}
+    .layer p{margin:6px 0 0 0;color:var(--muted);font-size:13px}
+    .layer .pill{margin-top:10px;padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.03);display:inline-block;font-size:12px;color:var(--muted)}
+
+    /* Specific background gradients for each layer for visual distinction */
+    .external{background:linear-gradient(90deg, rgba(124,58,237,0.08), rgba(6,182,212,0.03));} /* Purple/Blue mix */
+    .conceptual{background:linear-gradient(90deg, rgba(6,182,212,0.06), rgba(124,58,237,0.02));} /* Blue/Purple mix */
+    .internal{background:linear-gradient(90deg, rgba(6,182,212,0.04), rgba(124,58,237,0.025));} /* Lighter Blue/Purple mix */
+
+    /* Fixed positions for the default 'stacked' view */
+    .stacked .layer {left: 40px; right: 40px;}
+    .stacked .external {top: 18px;}
+    .stacked .conceptual {top: 210px;}
+    .stacked .internal {top: 402px;}
+
+    /*
+     * -----------------------------
+     * Connectors (Arrows for Mappings)
+     * -----------------------------
+     */
+    .arrow{position:absolute;width:100%;height:100%;pointer-events:none}
+    .arrow svg{width:100%;height:100%}
+    .mapping-line {
+      fill: none;
+      stroke-width: 2.4;
+      stroke-linecap: round;
+      stroke-dasharray: 600; /* Define the length of dashes and gaps */
+      stroke-dashoffset: 600; /* Start the offset equal to the dasharray length (hidden initially) */
+      animation: dash-flow 10s linear infinite; /* Animate the dash offset to create a flowing effect */
+    }
+    .glowing {
+      filter: drop-shadow(0 0 8px); /* Add a glow effect to the line */
+    }
+    @keyframes dash-flow {
+      to {
+        stroke-dashoffset: 0; /* Move the dash offset to 0 to complete one 'flow' cycle */
+      }
+    }
+    .mapping-label{
+      background:rgba(255,255,255,0.05); padding:4px 8px; border-radius:6px;
+      font-size:11px;color:rgba(255,255,255,0.8);
+      position:absolute; transform:translate(-50%,-50%);
+    }
+
+    /*
+     * -----------------------------
+     * Sidebar and Information Cards
+     * -----------------------------
+     */
+    aside.side{padding:18px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-radius:var(--radius);height:560px;border:1px solid var(--glass-3); display: flex; flex-direction: column; gap: 12px;}
+    .legend{display:flex;flex-direction:column;gap:12px}
+    .card{background:rgba(255,255,255,0.02);padding:12px;border-radius:12px}
+    .example{font-size:13px;color:var(--muted);line-height:1.4}
+    /* Force examples inside layers to have high contrast text for readability */
+    .layer .card.example strong,
+    .layer .card.example {
+      color: white !important;
+    }
+    #infoCard { display: block; margin-bottom: auto; } /* Default instruction card */
+    #glossaryCard { display: none; margin-bottom: auto; } /* Hidden by default */
+    #glossaryCard.active { display: block; } /* Activated when a glossary term is clicked */
+    .term-link { color: #06B6D4; text-decoration: underline; cursor: pointer; } /* Styling for interactive glossary links */
+
+    /* Interactive CRUD Form for simulation */
+    .crud-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .crud-form input {
+        padding: 8px;
+        border-radius: 6px;
+        border: 1px solid rgba(255,255,255,0.1);
+        background: rgba(255,255,255,0.05);
+        color: white;
+        font-size: 13px;
+        outline: none;
+    }
+    .crud-form button {
+        background: var(--accent);
+        border: none;
+        padding: 8px 12px;
+        border-radius: 8px;
+        color: white;
+        cursor: pointer;
+        font-size: 13px;
+    }
+
+    footer.note{margin-top:14px;color:var(--muted);font-size:13px}
+
+    /* responsive */
+    @media (max-width:980px){main.grid{grid-template-columns:1fr}}
+
+    /* User avatars for drag-and-drop simulation */
+    .user-list{display:flex;gap:8px;align-items:center}
+    .user{width:48px;height:48px;border-radius:10px;background:linear-gradient(180deg,rgba(255,255,255,0.02),transparent);display:grid;place-items:center;font-weight:600}
+    .user small{display:block;color:var(--muted);font-weight:400;font-size:11px}
+
+    /*
+     * -----------------------------
+     * Data Flow Animation Styles
+     * -----------------------------
+     */
+    .data-point {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: #4ade80; /* A nice green color for data */
+      position: absolute;
+      box-shadow: 0 0 10px #4ade80;
+      opacity: 0;
+      transition: all 1s ease-in-out;
+      z-index: 10;
+    }
+    .data-validation {
+        font-size: 11px;
+        color: #fff;
+        background: #06B6D4; /* Blue color for the validation step */
+        padding: 4px 8px;
+        border-radius: 6px;
+        position: absolute;
+        opacity: 0;
+        transform: scale(0);
+        transition: all 0.5s ease-out;
+        z-index: 10;
+    }
+
+    /* Styles for the simulated data storage list */
+    .data-storage-list {
+        margin-top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-size: 13px;
+    }
+    /* Individual item animation when data is 'saved' */
+    .data-storage-item {
+        color: var(--muted);
+        background: rgba(255,255,255,0.03);
+        padding: 4px 8px;
+        border-radius: 4px;
+        opacity: 0;
+        transform: translateY(10px);
+        animation: fadeIn 0.5s forwards;
+    }
+    @keyframes fadeIn {
+        to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="logo" aria-hidden>
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="3" width="20" height="18" rx="4" fill="white" opacity="0.06"/><path d="M7 8h10M7 12h10M7 16h6" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/></svg>
+      </div>
+      <div>
+        <h1>DBMS Fundamentals Visualizer</h1>
+        <p class="lead">Interactive visual demo of the Three‑Schema Architecture — External, Conceptual, Internal</p>
+      </div>
+    </header>
+
+    <main class="grid">
+      <section class="viz" aria-label="Visualizer">
+        <div class="controls" role="toolbar">
+          <button class="btn small active" id="viewStack">Stacked View</button>
+          <button class="btn small" id="toggleMapping">Show Mappings</button>
+          <div style="flex:1"></div>
+        </div>
+
+        <div class="canvas stacked" id="canvas">
+
+          <div class="layer external" id="external" tabindex="0" data-info="<strong>External Schema (View Level)</strong><p class='example'>The **External Schema** is the user-facing level. It presents a customized view of the database to each user, tailored to their specific needs. It hides the rest of the database and presents a simplified view of the data. This provides <a href='#' class='term-link' data-term='logical_data_independence'>logical data independence</a>, meaning changes to the conceptual or internal schemas won't affect the user's view.It allows us to see a portion of database.</p>">
+            <div class="meta">
+              <h3>External Schema (View Level)</h3>
+              <p>Custom views tailored to different users/roles. Not the full database — logical subsets.</p>
+              <span class="pill">Example: Student view showing only name, grades</span>
+            </div>
+            <div style="flex:1">
+              <div class="user-list" id="userList">
+                <div class="user" draggable="true" data-user="Professor"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3" stroke="white" stroke-width="1.2" fill="rgba(255,255,255,0.04)"/><path d="M4 20c1.5-4 6-6 8-6s6.5 2 8 6" stroke="white" stroke-width="1" fill="none" opacity="0.9"/></svg><small>Prof</small></div>
+                <div class="user" draggable="true" data-user="Student"><svg width="20" height="20" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2" stroke="white" stroke-width="1" fill="rgba(255,255,255,0.03)"/><path d="M8 10h8" stroke="white" stroke-width="1"/></svg><small>Stud</small></div>
+                <div class="user" draggable="true" data-user="Admin"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 3v4" stroke="white" stroke-width="1"/><path d="M5 7l7 10 7-10" stroke="white" stroke-width="1" fill="rgba(255,255,255,0.02)"/></svg><small>Admin</small></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="layer conceptual" id="conceptual" tabindex="0" data-info="<strong>Conceptual Schema (Logical)</strong><p class='example'>The **Conceptual Schema** is the heart of the database. It describes **what** data is stored and the relationships between them, independent of how the data is physically stored. This includes all entities, relationships, attributes, and constraints. A common way to ensure data quality is through <a href='#' class='term-link' data-term='data_integrity'>Data Integrity</a>.</p><p class='example'>An <a href='#' class='term-link' data-term='er_model'>ER Diagram</a> is a common way to model a conceptual schema, showing tables like `Student`, `Course`, and `Enrollment` and how they connect.</p>">
+            <div class="meta">
+              <h3>Conceptual Schema (Logical)</h3>
+              <p>Unified logical model of the entire database — entities, relationships, constraints.</p>
+              <span class="pill">ER Model &middot; Normalization rules</span>
+            </div>
+            <div style="flex:1">
+              <div class="card example">
+                <strong>Entities:</strong> Student, Course, Enrollment<br>
+                <strong>Relationships:</strong> Student — Enrollment — Course
+              </div>
+            </div>
+          </div>
+
+          <div class="layer internal" id="internal" tabindex="0" data-info="<strong>Internal Schema (Physical)</strong><p class='example'>The **Internal Schema** is the lowest level, describing **how** the data is physically stored. This includes details like <a href='#' class='term-link' data-term='file_organization'>file organization</a>, record layout, data compression, and <a href='#' class='term-link' data-term='indexing'>indexing</a>. It's concerned with performance and storage efficiency.</p><p class='example'>This schema would define that the `student_id` column has a <a href='#' class='term-link' data-term='b_plus_tree'>B+-tree index</a> for fast lookups or that `Student` records are stored in a contiguous block on the disk.</p>">
+            <div class="meta">
+              <h3>Internal Schema (Physical)</h3>
+              <p>How data is stored: files, indexes, storage structures, access paths.</p>
+              <span class="pill">Example: B+-tree index on student_id</span>
+            </div>
+            <div style="flex:1">
+              <div class="card example">
+                <strong>Data Storage:</strong>
+                <div class="data-storage-list" id="storageList"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="arrow" id="arrows" aria-hidden>
+            <svg id="svgArrows" viewBox="0 0 1200 600" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+
+        <footer class="note"></footer>
+      </section>
+
+      <aside class="side">
+        <div class="legend">
+          <div class="card" id="infoCard">
+            <strong>What you can do</strong>
+            <ul style="margin:8px 0 0 16px;color:var(--muted)">
+              <li>Hover over a layer to preview its description.</li>
+              <li>Click a layer to show a sticky information card. Click again to hide it.</li>
+              <li>Drag user icons into External to simulate new views.</li>
+              <li>Click the links in the layer descriptions to learn more.</li>
+            </ul>
+
+            <div class="crud-form">
+                <strong>Simulate adding data:</strong>
+                <input type="text" id="studentNameInput" placeholder="Enter new student name..." />
+                <button id="addStudentBtn">Add Student</button>
+            </div>
+          </div>
+          <div class="card" id="whyImportantCard">
+            <strong>Why is Three-Schema Architecture Important?</strong>
+            <p class="example">The three-schema architecture provides a clear separation of concerns, which is critical for modern database systems. Its primary benefit is providing **data independence**, which allows the database to evolve without breaking user applications. Changes to the physical storage (internal schema) or the logical structure (conceptual schema) do not require changes to the user's view (external schema).</p>
+          </div>
+          <div class="card" id="glossaryCard">
+            </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    // -----------------------------------------------------
+    // JAVASCRIPT LOGIC FOR INTERACTIVITY AND VISUALIZATION
+    // -----------------------------------------------------
+
+    // DOM Element References
+    const canvas = document.getElementById('canvas');
+    const viewStack = document.getElementById('viewStack'); // Currently not fully implemented for toggling views, but a placeholder
+    const toggleMapping = document.getElementById('toggleMapping');
+    const svg = document.getElementById('svgArrows');
+    const external = document.getElementById('external');
+    const conceptual = document.getElementById('conceptual');
+    const internal = document.getElementById('internal');
+    const infoCard = document.getElementById('infoCard');
+    const glossaryCard = document.getElementById('glossaryCard');
+    const storageList = document.getElementById('storageList');
+
+    let showMappings = false;
+    let selectedLayer = null; // Tracks which layer is currently selected/clicked
+    let isGlossaryActive = false; // Flag to prevent layer hover info from overwriting glossary content
+
+    // Saved default state of the info card (used to restore content)
+    const defaultInfoCardContent = `<strong>What you can do</strong>
+      <ul style="margin:8px 0 0 16px;color:var(--muted)">
+        <li>Hover over a layer to preview its description.</li>
+        <li>Click a layer to show a sticky information card. Click again to hide it.</li>
+        <li>Drag user icons into External to simulate new views.</li>
+        <li>Click the links in the layer descriptions to learn more.</li>
+      </ul>
+      <div class="crud-form">
+          <strong>Simulate adding data:</strong>
+          <input type="text" id="studentNameInput" placeholder="Enter new student name..." />
+          <button id="addStudentBtn">Add Student</button>
+      </div>`;
+
+    // Data structure for the interactive glossary terms
+    const glossary = {
+      'logical_data_independence': {
+        title: 'Logical Data Independence',
+        content: `The ability to change the conceptual schema without having to change the external schemas or the application programs. This means users don't need to know about changes to the underlying data structure.`
+      },
+      'data_integrity': {
+        title: 'Data Integrity',
+        content: `The overall completeness, accuracy, and consistency of data. Data integrity is enforced through rules and constraints defined in the conceptual schema to prevent incorrect data from being entered into the database.`
+      },
+      'er_model': {
+        title: 'Entity-Relationship (ER) Model',
+        content: `A high-level data model that describes data as entities (things or objects) and relationships between those entities. It is commonly used to design the conceptual schema of a database.`
+      },
+      'b_plus_tree': {
+        title: 'B+-tree Index',
+        content: `A type of tree data structure that stores sorted data. It is widely used in databases and file systems to allow for efficient retrieval of records, as it minimizes the number of disk reads required.`
+      },
+      'file_organization': {
+        title: 'File Organization',
+        content: `Refers to the physical arrangement of data records on a storage medium like a disk. Examples include sequential, indexed sequential, and direct/hashed file organizations.`
+      },
+      'indexing': {
+        title: 'Indexing',
+        content: `A data structure technique used to quickly locate and access the data without having to search every row in a database table. An index is a small, organized copy of a portion of a table, much like an index in a book.`
+      }
+    };
+
+    /**
+     * Attaches event listeners for the CRUD form (simulation button and enter key).
+     * This is called on load and after infoCard content is reset/updated.
+     */
+    function attachEventListeners() {
+        const addStudentBtn = document.getElementById('addStudentBtn');
+        const studentNameInput = document.getElementById('studentNameInput');
+        if (addStudentBtn && studentNameInput) {
+            addStudentBtn.addEventListener('click', simulateDataFlow);
+            studentNameInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    simulateDataFlow();
+                }
+            });
+        }
+    }
+
+    /**
+     * Toggles the glossary card with the definition of a specific term.
+     * @param {string} term - The key for the glossary object.
+     */
+    function toggleGlossary(term) {
+      if (term && glossary[term]) {
+        glossaryCard.innerHTML = `<strong>${glossary[term].title}</strong><p class='example'>${glossary[term].content}</p>`;
+        glossaryCard.classList.add('active');
+        infoCard.style.display = 'none';
+        isGlossaryActive = true;
+      } else {
+        // Restore default view
+        glossaryCard.classList.remove('active');
+        infoCard.style.display = 'block';
+        infoCard.innerHTML = defaultInfoCardContent;
+        isGlossaryActive = false;
+        attachEventListeners(); // Re-attach form listeners
+      }
+    }
+
+    /**
+     * Handles clicks on term-links within the layer info cards.
+     * Prevents default link behavior and calls toggleGlossary.
+     */
+    function handleTermClick(e) {
+      e.preventDefault();
+      const term = e.target.dataset.term;
+      if (term) {
+        toggleGlossary(term);
+      }
+    }
+
+    /**
+     * Sets the content of the main information card.
+     * @param {string} content - HTML string to set as the card content.
+     * @param {boolean} isHover - If true, set opacity low for hover preview.
+     */
+    function setInfoCardContent(content, isHover = false) {
+      infoCard.innerHTML = content;
+      if (isHover) {
+          infoCard.style.opacity = 0.5; // subtle preview
+      } else {
+          infoCard.style.opacity = 1;
+      }
+      // Attach click handlers to all glossary links in the newly set content
+      document.querySelectorAll('#infoCard .term-link').forEach(link => {
+          link.addEventListener('click', handleTermClick);
+      });
+      // Re-attach listeners for the form every time the info card is updated
+      attachEventListeners();
+    }
+
+    /**
+     * Handles layer click: toggles the sticky layer information card.
+     * @param {HTMLElement} layer - The clicked schema layer element.
+     */
+    function toggleCard(layer) {
+      const info = layer.dataset.info;
+      if (selectedLayer === layer) {
+        // Deselect layer
+        selectedLayer = null;
+        setInfoCardContent(defaultInfoCardContent);
+        infoCard.style.display = 'block';
+        glossaryCard.classList.remove('active');
+        highlightLayer(null);
+      } else {
+        // Select layer
+        selectedLayer = layer;
+        setInfoCardContent(info);
+        glossaryCard.classList.remove('active');
+        highlightLayer(layer);
+      }
+    }
+
+    // Toggle Mappings button functionality
+    toggleMapping.addEventListener('click', ()=>{
+      showMappings = !showMappings;
+      toggleMapping.classList.toggle('active', showMappings);
+      drawArrows();
+      toggleMapping.textContent = showMappings ? 'Hide Mappings' : 'Show Mappings';
+    });
+
+    // Layer click and hover event listeners
+    [external, conceptual, internal].forEach(layer => {
+      // Hover preview logic
+      layer.addEventListener('mouseenter', () => {
+        if (!selectedLayer && !isGlossaryActive) { // Only show on hover if nothing is selected or glossary is not active
+          const info = layer.dataset.info;
+          if (info) {
+            setInfoCardContent(info, true);
+          }
+        }
+      });
+      // Restore default content when hover ends
+      layer.addEventListener('mouseleave', () => {
+        if (!selectedLayer && !isGlossaryActive) {
+          setInfoCardContent(defaultInfoCardContent);
+        }
+      });
+      // Click/Select layer logic
+      layer.addEventListener('click', (e)=>{
+        // Check if a glossary link was clicked to prevent card toggle
+        if (!e.target.classList.contains('term-link')) {
+            toggleCard(layer);
+        }
+      });
+      // Keyboard interaction for accessibility
+      layer.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' ') toggleCard(layer) });
+    });
+
+    /**
+     * Visually highlights a layer and re-draws arrows to focus on its connections.
+     * @param {HTMLElement|null} layer - The layer to highlight, or null to un-highlight all.
+     */
+    function highlightLayer(layer){
+      [external,conceptual,internal].forEach(l=>{
+        l.style.zIndex=1;
+        l.style.transform = '';
+      });
+      if (layer) {
+        // Bring the selected layer to the front and apply a subtle lift animation
+        layer.style.zIndex = 5;
+        layer.animate([{transform:'translateY(0) scale(1)'},{transform:'translateY(-6px) scale(1.02)'}],{duration:350,fill:'forwards',direction:'alternate'});
+      }
+      drawArrows(layer); // Redraw arrows, potentially focusing on the highlighted layer
+    }
+
+    /**
+     * Simulates the data insertion process through the three schemas.
+     * 1. External -> Conceptual (Data entry and request)
+     * 2. Conceptual (Validation/Integrity Check)
+     * 3. Conceptual -> Internal (Physical storage/write)
+     */
+    function simulateDataFlow() {
+        const studentNameInput = document.getElementById('studentNameInput');
+        const studentName = studentNameInput.value.trim();
+        if (!studentName) {
+            alert("Please enter a student name to simulate.");
+            return;
+        }
+
+        studentNameInput.value = ''; // Clear input
+
+        // Get bounds for positioning the data point animations
+        const externalRect = external.getBoundingClientRect();
+        const conceptualRect = conceptual.getBoundingClientRect();
+        const internalRect = internal.getBoundingClientRect();
+        const canvasRect = canvas.getBoundingClientRect();
+
+        // Calculate center coordinates relative to the canvas
+        const startX = externalRect.left + externalRect.width / 2 - canvasRect.left;
+        const startY = externalRect.top + externalRect.height / 2 - canvasRect.top;
+        const middleX = conceptualRect.left + conceptualRect.width / 2 - canvasRect.left;
+        const middleY = conceptualRect.top + conceptualRect.height / 2 - canvasRect.top;
+        const endX = internalRect.left + internalRect.width / 2 - canvasRect.left;
+        const endY = internalRect.top + internalRect.height / 2 - canvasRect.top;
+
+        // --- Stage 1: External to Conceptual ---
+        const dataPoint1 = document.createElement('div');
+        dataPoint1.classList.add('data-point');
+        dataPoint1.style.left = `${startX}px`;
+        dataPoint1.style.top = `${startY}px`;
+        canvas.appendChild(dataPoint1);
+
+        // Animate the data point moving from External to Conceptual
+        dataPoint1.animate([
+            { transform: `translate(0, 0)`, opacity: 0 },
+            { transform: `translate(0, ${middleY - startY}px)`, opacity: 1 }
+        ], {
+            duration: 1000,
+            easing: 'ease-in-out',
+            fill: 'forwards'
+        });
+
+        // --- Stage 2: Conceptual (Validation) ---
+        const validationMsg = document.createElement('div');
+        validationMsg.classList.add('data-validation');
+        validationMsg.textContent = `Validating data for "${studentName}"...`;
+        validationMsg.style.left = `${middleX}px`;
+        validationMsg.style.top = `${middleY - 30}px`;
+        canvas.appendChild(validationMsg);
+
+        // Animate the validation message popping up
+        validationMsg.animate([
+            { opacity: 0, transform: `translate(-50%, -50%) scale(0)` },
+            { opacity: 1, transform: `translate(-50%, -50%) scale(1.0)` }
+        ], {
+            duration: 300,
+            delay: 1000, // Wait for data point 1 to arrive
+            fill: 'forwards'
+        });
+
+        // --- Stage 3: Conceptual to Internal ---
+        const dataPoint2 = document.createElement('div');
+        dataPoint2.classList.add('data-point');
+        dataPoint2.style.left = `${middleX}px`;
+        dataPoint2.style.top = `${middleY}px`;
+        canvas.appendChild(dataPoint2);
+
+        // Animate the data point moving from Conceptual to Internal
+        dataPoint2.animate([
+            { transform: `translate(0, 0)`, opacity: 0 },
+            { transform: `translate(0, ${endY - middleY}px)`, opacity: 1 }
+        ], {
+            duration: 1000,
+            delay: 1500, // Start after validation
+            easing: 'ease-in-out',
+            fill: 'forwards'
+        });
+
+        // --- Stage 4: Storage and Cleanup ---
+        setTimeout(() => {
+            // Update the Internal Schema's storage list
+            const newStudent = document.createElement('div');
+            newStudent.classList.add('data-storage-item');
+            newStudent.textContent = `Student: ${studentName}`;
+            storageList.appendChild(newStudent);
+
+            // Clean up animation elements from the canvas
+            dataPoint1.remove();
+            dataPoint2.remove();
+            validationMsg.remove();
+        }, 3000); // Wait for the entire animation duration
+    }
+
+    attachEventListeners(); // Initial attachment of form listeners
+
+    // -----------------------------------------------------
+    // SVG ARROW DRAWING LOGIC (for Mappings)
+    // -----------------------------------------------------
+
+    /**
+     * Calculates the center point of an element relative to the canvas.
+     * @param {HTMLElement} el - The element to find the center of.
+     * @returns {{x: number, y: number}} Coordinates.
+     */
+    function rectCenter(el) {
+      const r = el.getBoundingClientRect();
+      const c = canvas.getBoundingClientRect();
+      // Center X and Y relative to the canvas origin (top-left)
+      return {x: (r.left + r.right) / 2 - c.left, y: (r.top + r.bottom) / 2 - c.top};
+    }
+
+    /** Clears all children from the SVG container. */
+    function clearSVG(){ while(svg.firstChild) svg.removeChild(svg.firstChild); }
+
+    /**
+     * Creates an SVG line with an animated dash pattern and an arrow head.
+     * @param {number} x1 - Start X.
+     * @param {number} y1 - Start Y.
+     * @param {number} x2 - End X.
+     * @param {number} y2 - End Y.
+     * @param {Object} opts - Options including stroke color and glowing effect.
+     * @returns {SVGElement} The SVG group element containing the line and arrow head.
+     */
+    function makeLine(x1, y1, x2, y2, opts = {}) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const g = document.createElementNS(ns, 'g');
+      const path = document.createElementNS(ns, 'path');
+
+      const d = `M${x1},${y1} L${x2},${y2}`; // Line path definition
+
+      path.setAttribute('d', d);
+      path.setAttribute('stroke', opts.stroke || 'rgba(255,255,255,0.7)');
+      path.classList.add('mapping-line');
+      if (opts.glowing) {
+        path.classList.add('glowing');
+        path.style.filter = `drop-shadow(0 0 8px ${opts.stroke})`;
+      }
+      g.appendChild(path);
+
+      // Create the arrow head (triangle)
+      const arrow = document.createElementNS(ns, 'path');
+      const angle = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI; // Calculate rotation angle
+      arrow.setAttribute('d', 'M -6 -4 L 0 0 L -6 4 Z'); // Define the arrowhead shape
+      arrow.setAttribute('fill', opts.stroke || 'rgba(255,255,255,0.9)');
+      // Move and rotate the arrow head to the end of the line
+      arrow.setAttribute('transform', `translate(${x2} ${y2}) rotate(${angle})`);
+      g.appendChild(arrow);
+
+      return g;
+    }
+
+    /**
+     * Draws the mapping arrows between the layers.
+     * @param {HTMLElement|null} focusLayer - If provided, only draws the arrow connected to this layer.
+     */
+    function drawArrows(focusLayer = null) {
+      clearSVG();
+      if (!showMappings && !focusLayer) return; // Don't draw if mappings are hidden and no layer is focused
+
+      const a = rectCenter(external);
+      const b = rectCenter(conceptual);
+      const c = rectCenter(internal);
+
+      // Set SVG dimensions to match the canvas size
+      svg.setAttribute('viewBox', `0 0 ${canvas.clientWidth} ${canvas.clientHeight}`);
+
+      // Arrow from External to Conceptual (Logical Mapping)
+      if (showMappings || focusLayer === external || focusLayer === conceptual) {
+        // Adjust y-coordinates to start/end near the layer edges, not the dead center
+        svg.appendChild(makeLine(a.x, a.y + 70, b.x, b.y - 70, {stroke: 'rgba(124,58,237,0.9)', glowing: true}));
+      }
+      // Arrow from Conceptual to Internal (Physical Mapping)
+      if (showMappings || focusLayer === conceptual || focusLayer === internal) {
+        svg.appendChild(makeLine(b.x, b.y + 70, c.x, c.y - 70, {stroke: 'rgba(6,182,212,0.95)', glowing: true}));
+      }
+    }
+
+    // Redraw arrows on window resize to maintain proper positioning
+    window.addEventListener('resize', () => drawArrows());
+    drawArrows(); // Initial drawing of arrows
+
+    // -----------------------------------------------------
+    // DRAG AND DROP LOGIC (Simulating New Views)
+    // -----------------------------------------------------
+
+    const users = Array.from(document.querySelectorAll('#userList .user'));
+    users.forEach(u=>{
+      // Store user type in dataTransfer on drag start
+      u.addEventListener('dragstart', e=>{ e.dataTransfer.setData('text/plain', u.dataset.user); u.classList.add('dragging'); });
+      u.addEventListener('dragend', e=>{ u.classList.remove('dragging'); });
+    });
+
+    // Handle drag over/leave for visual feedback on the External Schema layer
+    external.addEventListener('dragover', e=>{ e.preventDefault(); external.style.outline='2px dashed rgba(255,255,255,0.06)'; });
+    external.addEventListener('dragleave', e=>{ external.style.outline='none'; });
+
+    // Handle drop event: simulates creating a new view
+    external.addEventListener('drop', e=>{
+      e.preventDefault();
+      external.style.outline='none';
+      const label = e.dataTransfer.getData('text/plain');
+      if(!label) return;
+
+      // Add a simulated view card to the External Schema
+      const el = document.createElement('div');
+      el.className='card'; el.style.marginTop='8px';
+      el.textContent = `${label} view added → Projection on Student, Course`;
+      external.appendChild(el);
+
+      // Highlight the layer and show the mappings to emphasize the change
+      highlightLayer(external);
+      showMappings = true;
+      toggleMapping.classList.add('active');
+      toggleMapping.textContent='Hide Mappings';
+      drawArrows();
+    });
+
+    // -----------------------------------------------------
+    // MISC UX AND PARALLAX EFFECT
+    // -----------------------------------------------------
+
+    // Keyboard shortcut for 'M' to toggle mappings
+    window.addEventListener('keydown', e=>{
+        if(e.key.toLowerCase() === 'm'){ toggleMapping.click(); }
+        if(e.key === 'Tab'){ document.body.classList.add('show-focus') } // Utility for tab focus visibility
+    });
+
+    // Parallax effect on layer elements based on mouse movement
+    canvas.addEventListener('mousemove', (e)=>{
+      const r = canvas.getBoundingClientRect();
+      // Normalize mouse coordinates to [-0.5, 0.5]
+      const cx = (e.clientX - r.left)/r.width - 0.5;
+      const cy = (e.clientY - r.top)/r.height - 0.5;
+      [external,conceptual,internal].forEach((el,i)=>{
+        // Different depth factor (d) for each layer to create the 3D effect
+        const d = (i-1)*6;
+        el.style.transform = `translate3d(${cx*d}px, ${-cy*d}px, 0)`;
+      });
+    });
+  </script>
+</body>
+</html>
